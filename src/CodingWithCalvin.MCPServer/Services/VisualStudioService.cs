@@ -91,6 +91,54 @@ public class VisualStudioService : IVisualStudioService
             ? !hitCount.HasValue
             : hitCount.HasValue && hitCount.Value > 0);
 
+    private static bool IsXppSource(string path) =>
+        path.StartsWith("xppSource://", StringComparison.OrdinalIgnoreCase);
+
+    internal static BreakpointAddResult AddBreakpointAtLocation(
+        string file,
+        int line,
+        string? fallbackFunction,
+        Action<string, int, string> add)
+    {
+        // EnvDTE returns this HRESULT when it cannot use the requested file position.
+        const int InvalidFilePosition = unchecked((int)0x8971100D);
+
+        var isXppSource = IsXppSource(file);
+        if (fallbackFunction != null && (!isXppSource || string.IsNullOrWhiteSpace(fallbackFunction)))
+        {
+            return BreakpointAddResult.InvalidFallbackFunction;
+        }
+
+        try
+        {
+            // X++ symbols can contain a moniker with mixed slashes. Pass it through verbatim.
+            add(isXppSource ? file : NormalizePath(file), line, string.Empty);
+            return BreakpointAddResult.FileAdded;
+        }
+        catch (COMException ex) when (isXppSource && ex.HResult == InvalidFilePosition)
+        {
+            if (fallbackFunction == null)
+            {
+                return BreakpointAddResult.XppSourceUnavailable;
+            }
+
+            add(string.Empty, 1, fallbackFunction.Trim());
+            return BreakpointAddResult.FunctionAdded;
+        }
+    }
+
+    internal static bool BreakpointFilesEqual(string? candidate, string file)
+    {
+        if (candidate == null || candidate.Length == 0)
+        {
+            return false;
+        }
+
+        return IsXppSource(candidate) || IsXppSource(file)
+            ? string.Equals(candidate, file, StringComparison.Ordinal)
+            : PathsEqual(candidate, file);
+    }
+
     internal static bool MatchesBuildConfiguration(
         string candidateConfiguration,
         string candidatePlatform,
@@ -1835,20 +1883,21 @@ public class VisualStudioService : IVisualStudioService
         }
     }
 
-    public async Task<bool> DebugAddBreakpointAsync(
+    public async Task<BreakpointAddResult> DebugAddBreakpointAsync(
         string file,
         int line,
         string? condition = null,
         BreakpointConditionType conditionType = BreakpointConditionType.WhenTrue,
         int? hitCount = null,
-        BreakpointHitCountType hitCountType = BreakpointHitCountType.None)
+        BreakpointHitCountType hitCountType = BreakpointHitCountType.None,
+        string? fallbackFunction = null)
     {
         using var activity = VsixTelemetry.Tracer.StartActivity("DebugAddBreakpoint");
 
         if (!IsValidBreakpointConfiguration(line, hitCount, hitCountType))
         {
             activity?.SetStatus(ActivityStatusCode.Error, "Invalid breakpoint configuration");
-            return false;
+            return BreakpointAddResult.Failed;
         }
 
         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -1857,22 +1906,23 @@ public class VisualStudioService : IVisualStudioService
 
         try
         {
-            var normalizedPath = NormalizePath(file);
-            debugger.Breakpoints.Add(
-                Function: "",
-                File: normalizedPath,
-                Line: line,
-                Condition: condition ?? string.Empty,
-                ConditionType: ToDteConditionType(conditionType),
-                HitCount: hitCount.GetValueOrDefault(),
-                HitCountType: ToDteHitCountType(hitCountType));
-            return true;
+            return AddBreakpointAtLocation(file, line, fallbackFunction, (targetFile, targetLine, function) =>
+            {
+                debugger.Breakpoints.Add(
+                    Function: function,
+                    File: targetFile,
+                    Line: targetLine,
+                    Condition: condition ?? string.Empty,
+                    ConditionType: ToDteConditionType(conditionType),
+                    HitCount: hitCount.GetValueOrDefault(),
+                    HitCountType: ToDteHitCountType(hitCountType));
+            });
         }
         catch (Exception ex)
         {
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             activity?.RecordException(ex);
-            return false;
+            return BreakpointAddResult.Failed;
         }
     }
 
@@ -1894,7 +1944,7 @@ public class VisualStudioService : IVisualStudioService
         {
             foreach (Breakpoint breakpoint in debugger.Breakpoints)
             {
-                if (breakpoint.File != null && PathsEqual(breakpoint.File, file) && breakpoint.FileLine == line)
+                if (BreakpointFilesEqual(breakpoint.File, file) && breakpoint.FileLine == line)
                 {
                     breakpoint.Enabled = enabled;
                     return true;
@@ -1925,7 +1975,7 @@ public class VisualStudioService : IVisualStudioService
             for (int i = breakpoints.Count; i >= 1; i--)
             {
                 var bp = breakpoints.Item(i);
-                if (bp.File != null && PathsEqual(bp.File, file) && bp.FileLine == line)
+                if (BreakpointFilesEqual(bp.File, file) && bp.FileLine == line)
                 {
                     bp.Delete();
                     return true;

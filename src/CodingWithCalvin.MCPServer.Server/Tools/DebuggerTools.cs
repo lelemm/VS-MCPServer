@@ -114,14 +114,15 @@ public class DebuggerTools
     }
 
     [McpServerTool(Name = "debugger_add_breakpoint", Destructive = false)]
-    [Description("Add a breakpoint at a specific file and line number, optionally with a conditional expression and/or hit-count rule. Works in any debugger mode (Design, Run, or Break). The file path must be absolute.")]
+    [Description("Add a breakpoint at a source line, optionally with a condition or hit-count rule. Accepts an absolute file path or an X++ xppSource moniker. If Visual Studio rejects the X++ file position, an explicitly supplied fallbackFunction can set a function breakpoint. Works in Design, Run, or Break mode.")]
     public async Task<string> DebugAddBreakpointAsync(
-        [Description("Absolute path to the source file.")] string path,
+        [Description("Absolute path to the source file or the exact xppSource moniker from the X++ debug symbols.")] string path,
         [Description("One-based source line number.")] int line,
         [Description("Optional expression that controls whether execution breaks.")] string? condition = null,
         [Description("How to evaluate condition: whenTrue or whenChanged. Defaults to whenTrue.")] string conditionType = "whenTrue",
         [Description("Optional positive hit-count target. When supplied without hitCountType, the equal rule is used.")] int? hitCount = null,
-        [Description("How to apply hitCount: none, equal, greaterOrEqual, or multiple. Defaults to none.")] string hitCountType = "none")
+        [Description("How to apply hitCount: none, equal, greaterOrEqual, or multiple. Defaults to none.")] string hitCountType = "none",
+        [Description("Optional fully qualified function name. For xppSource only, add a function breakpoint if Visual Studio rejects the requested file position. A function breakpoint targets the function entry.")] string? fallbackFunction = null)
     {
         if (line < 1)
         {
@@ -158,20 +159,33 @@ public class DebuggerTools
             parsedHitCountType = BreakpointHitCountType.Equal;
         }
 
-        var success = await _rpcClient.DebugAddBreakpointAsync(
+        var result = await _rpcClient.DebugAddBreakpointAsync(
             path,
             line,
             condition,
             parsedConditionType,
             hitCount,
-            parsedHitCountType);
-        return success ? $"Breakpoint added at {path}:{line}" : $"Failed to add breakpoint at {path}:{line}";
+            parsedHitCountType,
+            fallbackFunction);
+        return result switch
+        {
+            BreakpointAddResult.FileAdded => $"Breakpoint added at {path}:{line}",
+            BreakpointAddResult.FunctionAdded =>
+                $"Visual Studio rejected the file position {path}:{line}. A breakpoint was added at the entry of '{fallbackFunction?.Trim()}'.",
+            BreakpointAddResult.XppSourceUnavailable =>
+                $"Visual Studio rejected the X++ file position {path}:{line}. Supply fallbackFunction with a fully qualified function name to break at the function entry.",
+            BreakpointAddResult.InvalidFallbackFunction =>
+                "fallbackFunction requires an xppSource path and a non-empty, fully qualified function name.",
+            _ when fallbackFunction != null =>
+                $"Failed to add a breakpoint for {path}:{line} with fallback function '{fallbackFunction.Trim()}'.",
+            _ => $"Failed to add breakpoint at {path}:{line}"
+        };
     }
 
     [McpServerTool(Name = "breakpoint_enable", Destructive = false)]
     [Description("Enable or disable a breakpoint at a specific file and line number. Returns whether a matching breakpoint was found and updated.")]
     public async Task<string> DebugSetBreakpointEnabledAsync(
-        [Description("Absolute path to the source file.")] string path,
+        [Description("Absolute source file path or exact xppSource moniker.")] string path,
         [Description("One-based source line number.")] int line,
         [Description("True to enable the breakpoint; false to disable it.")] bool enabled)
     {
@@ -187,7 +201,9 @@ public class DebuggerTools
 
     [McpServerTool(Name = "debugger_remove_breakpoint", Destructive = true)]
     [Description("Remove a breakpoint at a specific file and line number. Returns whether a breakpoint was found and removed.")]
-    public async Task<string> DebugRemoveBreakpointAsync(string path, int line)
+    public async Task<string> DebugRemoveBreakpointAsync(
+        [Description("Absolute source file path or exact xppSource moniker.")] string path,
+        [Description("One-based source line number.")] int line)
     {
         var success = await _rpcClient.DebugRemoveBreakpointAsync(path, line);
         return success ? $"Breakpoint removed from {path}:{line}" : $"No breakpoint found at {path}:{line}";
