@@ -25,6 +25,15 @@ public enum BreakpointHitCountType
     Multiple
 }
 
+public enum BreakpointAddResult
+{
+    Failed,
+    FileAdded,
+    FunctionAdded,
+    XppSourceUnavailable,
+    InvalidFallbackFunction
+}
+
 public class BreakpointInfo
 {
     public string File { get; set; } = string.Empty;

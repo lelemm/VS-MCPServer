@@ -264,14 +264,15 @@ public class RpcServer : IRpcServer, IVisualStudioRpc
     public Task<bool> DebugStepIntoAsync() => _vsService.DebugStepIntoAsync();
     public Task<bool> DebugStepOutAsync() => _vsService.DebugStepOutAsync();
 
-    public Task<bool> DebugAddBreakpointAsync(
+    public Task<BreakpointAddResult> DebugAddBreakpointAsync(
         string file,
         int line,
         string? condition = null,
         BreakpointConditionType conditionType = BreakpointConditionType.WhenTrue,
         int? hitCount = null,
-        BreakpointHitCountType hitCountType = BreakpointHitCountType.None)
-        => _vsService.DebugAddBreakpointAsync(file, line, condition, conditionType, hitCount, hitCountType);
+        BreakpointHitCountType hitCountType = BreakpointHitCountType.None,
+        string? fallbackFunction = null)
+        => _vsService.DebugAddBreakpointAsync(file, line, condition, conditionType, hitCount, hitCountType, fallbackFunction);
     public Task<bool> DebugSetBreakpointEnabledAsync(string file, int line, bool enabled)
         => _vsService.DebugSetBreakpointEnabledAsync(file, line, enabled);
     public Task<bool> DebugRemoveBreakpointAsync(string file, int line) => _vsService.DebugRemoveBreakpointAsync(file, line);

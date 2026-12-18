@@ -59,13 +59,14 @@ public interface IVisualStudioRpc
     Task<bool> DebugStepIntoAsync();
     Task<bool> DebugStepOutAsync();
 
-    Task<bool> DebugAddBreakpointAsync(
+    Task<BreakpointAddResult> DebugAddBreakpointAsync(
         string file,
         int line,
         string? condition = null,
         BreakpointConditionType conditionType = BreakpointConditionType.WhenTrue,
         int? hitCount = null,
-        BreakpointHitCountType hitCountType = BreakpointHitCountType.None);
+        BreakpointHitCountType hitCountType = BreakpointHitCountType.None,
+        string? fallbackFunction = null);
     Task<bool> DebugSetBreakpointEnabledAsync(string file, int line, bool enabled);
     Task<bool> DebugRemoveBreakpointAsync(string file, int line);
     Task<List<BreakpointInfo>> DebugGetBreakpointsAsync();

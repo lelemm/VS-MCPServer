@@ -106,6 +106,20 @@
 | `debugger_step_over` | Step over (F10) |
 | `debugger_stop` | Stop debugging (Shift+F5) |
 
+#### X++ breakpoints
+
+For an X++ sequence point, pass the exact `xppSource://` moniker from the debug symbols as `path` and the one-based source line as `line`. If Visual Studio rejects the file position, you can opt in to a function breakpoint by supplying the fully qualified compiled method name as `fallbackFunction`.
+
+```json
+{
+  "path": "xppSource://Source/Directory\\AxForm_LogisticsPostalAddress.xpp",
+  "line": 632,
+  "fallbackFunction": "Dynamics.AX.Application.Forms.LogisticsPostalAddress.LogisticsPostalAddress.written"
+}
+```
+
+The tool reports which breakpoint Visual Studio added. A function breakpoint targets the method entry and can remain pending until its symbols load. Conditions and hit-count rules apply to the breakpoint that was added. Use `debugger_list_breakpoints` to see the function name and the Visual Studio Breakpoints window to enable, disable, or remove a function breakpoint. The MCP tools `breakpoint_enable` and `debugger_remove_breakpoint` address file and line breakpoints.
+
 ### 🔍 Diagnostics Tools
 
 | Tool | Description |
